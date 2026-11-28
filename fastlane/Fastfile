@@ -321,6 +321,19 @@ platform :ios do
         WATCH_WIDGETS_IDENTIFIER
       ]
     )
+
+    # Temporary repair: regenerate only the notification service profile
+    # when Create Certificates is explicitly started, not during normal builds.
+    if ENV["GITHUB_WORKFLOW"] == "3. Create Certificates" && ENV["GITHUB_EVENT_NAME"] == "workflow_dispatch"
+      UI.message("Refreshing only the LoopFollow Notification Service provisioning profile")
+      match(
+        type: "appstore",
+        force: true,
+        verbose: true,
+        git_basic_authorization: Base64.strict_encode64("#{GITHUB_REPOSITORY_OWNER}:#{GH_PAT}"),
+        app_identifier: [NOTIFICATION_SERVICE_IDENTIFIER]
+      )
+    end
   end
 
   desc "Validate Secrets"
