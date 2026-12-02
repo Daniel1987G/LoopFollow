@@ -6,6 +6,52 @@ import SwiftUI
 import Testing
 
 struct InfoColoringTests {
+    @Test("German display labels leave other info types unchanged")
+    func germanLabels() {
+        #expect(GermanInfoDisplay.label(for: .battery) == "iPhone-Akku")
+        #expect(GermanInfoDisplay.label(for: .sage) == "Sensor-Restlaufzeit")
+        #expect(GermanInfoDisplay.label(for: .cage) == "Patch-Restlaufzeit")
+        #expect(GermanInfoDisplay.label(for: .pumpBattery) == nil)
+    }
+
+    @Test("G7 regular time, warning boundaries, grace and expiry")
+    func germanSensorLifetime() {
+        let lifetime = GermanInfoDisplay.lifetime
+        #expect(lifetime(.sage, 7)?.color == .green)
+        #expect(lifetime(.sage, 8)?.text == "2d 0h")
+        #expect(lifetime(.sage, 8)?.color == .yellow)
+        #expect(lifetime(.sage, 9)?.color == .yellow)
+        #expect(lifetime(.sage, 9.25)?.text == "18h")
+        #expect(lifetime(.sage, 9.25)?.color == .red)
+        #expect(lifetime(.sage, 10)?.text == "Toleranz: 12h")
+        #expect(lifetime(.sage, 10.25)?.text == "Toleranz: 6h")
+        #expect(lifetime(.sage, 10.25)?.color == .red)
+        #expect(lifetime(.sage, 10.5)?.text == "Abgelaufen")
+        #expect(lifetime(.sage, 11)?.color == .red)
+    }
+
+    @Test("Medtrum patch warning boundaries and expiry")
+    func germanPatchLifetime() {
+        let lifetime = GermanInfoDisplay.lifetime
+        #expect(lifetime(.cage, 1.5)?.color == .green)
+        #expect(lifetime(.cage, 2)?.text == "1d 12h")
+        #expect(lifetime(.cage, 2)?.color == .yellow)
+        #expect(lifetime(.cage, 2.5)?.text == "1d 0h")
+        #expect(lifetime(.cage, 2.5)?.color == .red)
+        #expect(lifetime(.cage, 3.49)?.text == "<1h")
+        #expect(lifetime(.cage, 3.5)?.text == "Abgelaufen")
+        #expect(lifetime(.cage, 4)?.color == .red)
+    }
+
+    @Test("Missing or invalid ages do not invent remaining time")
+    func germanUnknownLifetime() {
+        #expect(GermanInfoDisplay.lifetime(for: .sage, ageDays: nil) == nil)
+        #expect(GermanInfoDisplay.lifetime(for: .cage, ageDays: -1) == nil)
+        #expect(GermanInfoDisplay.lifetime(for: .sage, ageDays: .nan) == nil)
+        #expect(GermanInfoDisplay.lifetime(for: .cage, ageDays: .infinity) == nil)
+        #expect(GermanInfoDisplay.lifetime(for: .iage, ageDays: 2) == nil)
+    }
+
     @Test("disabled coloring returns nil regardless of value")
     func disabledReturnsNil() {
         let coloring = InfoColoring(enabled: false, warning: 30, urgent: 15)

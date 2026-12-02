@@ -39,12 +39,27 @@ struct InfoTableView: View {
             if let snapshot = retro.snapshot {
                 // Scrubbing: the value at the scrubbed time, or "—" when unknown.
                 let retroRow = InfoType(rawValue: item.id).flatMap { snapshot.rows[$0] }
-                rows.append(Row(id: item.id, name: item.name, value: retroRow?.value ?? "", valueColor: color(for: item.id, numericValue: retroRow?.numericValue)))
+                rows.append(displayRow(id: item.id, name: item.name, value: retroRow?.value ?? "", numericValue: retroRow?.numericValue))
             } else {
-                rows.append(Row(id: item.id, name: item.name, value: item.value, valueColor: color(for: item.id, numericValue: item.numericValue)))
+                rows.append(displayRow(id: item.id, name: item.name, value: item.value, numericValue: item.numericValue))
             }
         }
         return rows
+    }
+
+    /// Local display only: the source ages, stored timestamps and alarm inputs
+    /// retain their original meaning, including when scrubbing the chart.
+    private func displayRow(id: Int, name: String, value: String, numericValue: Double?) -> Row {
+        guard let type = InfoType(rawValue: id) else {
+            return Row(id: id, name: name, value: value, valueColor: color(for: id, numericValue: numericValue))
+        }
+
+        let label = GermanInfoDisplay.label(for: type) ?? name
+        if type == .sage || type == .cage {
+            let lifetime = GermanInfoDisplay.lifetime(for: type, ageDays: numericValue)
+            return Row(id: id, name: label, value: lifetime?.text ?? "", valueColor: lifetime?.color)
+        }
+        return Row(id: id, name: label, value: value, valueColor: color(for: id, numericValue: numericValue))
     }
 
     var body: some View {
@@ -163,5 +178,63 @@ struct InfoTableView: View {
                     .padding(.horizontal, 8)
             }
         }
+    }
+}
+
+
+/// Presentation for this user's configured G7 (10 days + 12 hours grace)
+/// and Medtrum patch (84 hours). Estimates from recorded insertion ages,
+/// not device-reported expiry or alarm thresholds.
+enum GermanInfoDisplay {
+    struct Lifetime: Equatable {
+        let text: String
+        let color: Color
+    }
+
+    static func label(for type: InfoType) -> String? {
+        switch type {
+        case .iob: return "Aktives Insulin"
+        case .cob: return "Aktive KH"
+        case .basal: return "Basalrate"
+        case .battery: return "iPhone-Akku"
+        case .pump: return "Reservoir"
+        case .sage: return "Sensor-Restlaufzeit"
+        case .cage: return "Patch-Restlaufzeit"
+        default: return nil
+        }
+    }
+
+    static func lifetime(for type: InfoType, ageDays: Double?) -> Lifetime? {
+        guard let ageDays, ageDays.isFinite, ageDays >= 0 else { return nil }
+        let ageHours = ageDays * 24
+        guard ageHours.isFinite else { return nil }
+
+        switch type {
+        case .sage:
+            let regular = 240 - ageHours
+            if regular <= 0 {
+                let grace = 252 - ageHours
+                guard grace > 0 else { return Lifetime(text: "Abgelaufen", color: .red) }
+                return Lifetime(text: "Toleranz: " + duration(grace), color: .red)
+            }
+            let color: Color = regular < 24 ? .red : regular <= 48 ? .yellow : .green
+            return Lifetime(text: duration(regular), color: color)
+        case .cage:
+            let remaining = 84 - ageHours
+            guard remaining > 0 else { return Lifetime(text: "Abgelaufen", color: .red) }
+            let color: Color = remaining <= 24 ? .red : remaining <= 36 ? .yellow : .green
+            return Lifetime(text: duration(remaining), color: color)
+        default:
+            return nil
+        }
+    }
+
+    private static func duration(_ hours: Double) -> String {
+        // Round down to whole hours; do not imply a full hour remains.
+        let whole = Int(hours.rounded(.down))
+        if whole == 0 { return "<1h" }
+        let days = whole / 24
+        let remainder = whole % 24
+        return days > 0 ? "\(days)d \(remainder)h" : "\(whole)h"
     }
 }
