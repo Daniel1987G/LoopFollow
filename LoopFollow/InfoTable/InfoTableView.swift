@@ -198,8 +198,8 @@ enum GermanInfoDisplay {
         case .basal: return "Basalrate"
         case .battery: return "iPhone-Akku"
         case .pump: return "Reservoir"
-        case .sage: return "Sensor-Restlaufzeit"
-        case .cage: return "Patch-Restlaufzeit"
+        case .sage: return "Sensor"
+        case .cage: return "Patch"
         default: return nil
         }
     }
