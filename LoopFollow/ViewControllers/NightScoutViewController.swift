@@ -5,6 +5,67 @@ import Combine
 import UIKit
 import WebKit
 
+// The Nocturne login page is external content. Add only a Safari fallback on
+// emma.dg-ns.net; never read credentials or pass the Nightscout API token to Safari.
+private enum LoopFollowNocturneSafari {
+    static let host = "emma.dg-ns.net"
+    static let handler = "loopFollowOpenNocturneSafari"
+
+    static let script = """
+    (() => {
+        if (window.location.hostname.toLowerCase() !== 'emma.dg-ns.net') return;
+        if (window.__loopFollowSafariButtonInstalled) return;
+        window.__loopFollowSafariButtonInstalled = true;
+
+        function addSafariButton() {
+            if (document.getElementById('loopfollow-nocturne-safari')) return;
+            const passkey = document.querySelector('[data-testid="passkey-sign-in"]');
+            const form = passkey && passkey.closest('form');
+            const username = form && form.nextElementSibling;
+            if (!username || username.tagName !== 'BUTTON' ||
+                !username.textContent.includes('Sign in with username')) return;
+
+            const button = document.createElement('button');
+            button.id = 'loopfollow-nocturne-safari';
+            button.type = 'button';
+            button.className = username.className;
+            button.textContent = 'In Safari öffnen';
+            button.addEventListener('click', (event) => {
+                event.preventDefault();
+                window.webkit.messageHandlers.loopFollowOpenNocturneSafari.postMessage('open');
+            });
+            username.insertAdjacentElement('afterend', button);
+        }
+
+        addSafariButton();
+        new MutationObserver(addSafariButton).observe(document.documentElement, {
+            childList: true,
+            subtree: true
+        });
+    })();
+    """
+}
+
+// WKUserContentController retains message handlers. Use a weak proxy to avoid
+// keeping the Nightscout view controller alive after its tab is dismissed.
+private final class LoopFollowNocturneSafariHandler: NSObject, WKScriptMessageHandler {
+    weak var owner: NightscoutViewController?
+
+    init(owner: NightscoutViewController) {
+        self.owner = owner
+        super.init()
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == LoopFollowNocturneSafari.handler,
+              message.frameInfo.isMainFrame,
+              message.frameInfo.securityOrigin.host.lowercased() == LoopFollowNocturneSafari.host,
+              message.body as? String == "open" else { return }
+
+        owner?.openNocturneInSafari()
+    }
+}
+
 class NightscoutViewController: UIViewController {
     var webView: WKWebView!
     private var cancellables = Set<AnyCancellable>()
@@ -17,6 +78,17 @@ class NightscoutViewController: UIViewController {
         // Create WKWebView programmatically
         let webConfiguration = WKWebViewConfiguration()
         webConfiguration.mediaTypesRequiringUserActionForPlayback = []
+        webConfiguration.userContentController.add(
+            LoopFollowNocturneSafariHandler(owner: self),
+            name: LoopFollowNocturneSafari.handler
+        )
+        webConfiguration.userContentController.addUserScript(
+            WKUserScript(
+                source: LoopFollowNocturneSafari.script,
+                injectionTime: .atDocumentEnd,
+                forMainFrameOnly: true
+            )
+        )
         webView = WKWebView(frame: .zero, configuration: webConfiguration)
         webView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(webView)
@@ -55,6 +127,19 @@ class NightscoutViewController: UIViewController {
         let refreshControl = UIRefreshControl()
         refreshControl.addTarget(self, action: #selector(reloadWebView(_:)), for: .valueChanged)
         webView.scrollView.addSubview(refreshControl)
+    }
+
+    fileprivate func openNocturneInSafari() {
+        // Only the configured Nocturne host is opened, without any API token,
+        // URL query, fragments or authentication information.
+        guard let configured = URLComponents(
+            string: Storage.shared.url.value.trimmingCharacters(in: .whitespacesAndNewlines)
+        ),
+              configured.scheme?.lowercased() == "https",
+              configured.host?.lowercased() == LoopFollowNocturneSafari.host,
+              let safariURL = URL(string: "https://emma.dg-ns.net/") else { return }
+
+        UIApplication.shared.open(safariURL)
     }
 
     @objc func reloadWebView(_ sender: UIRefreshControl) {
