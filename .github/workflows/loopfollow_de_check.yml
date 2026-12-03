@@ -1,0 +1,63 @@
+name: "DE 1. Dev-Updates prüfen"
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    if: github.repository == 'Daniel1987G/LoopFollow' && github.ref == 'refs/heads/main'
+    timeout-minutes: 10
+    steps:
+      - name: Fetch official dev and custom branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init comparison
+          cd comparison
+          git remote add origin https://github.com/Daniel1987G/LoopFollow.git
+          git remote add upstream https://github.com/loopandlearn/LoopFollow.git
+          git fetch --no-tags origin refs/heads/loopfollow-de:refs/remotes/origin/loopfollow-de
+          git fetch --no-tags upstream refs/heads/dev:refs/remotes/upstream/dev
+          git merge-base origin/loopfollow-de upstream/dev
+      - name: Report incoming changes
+        shell: bash
+        working-directory: comparison
+        run: |
+          set -euo pipefail
+          target=origin/loopfollow-de
+          source=upstream/dev
+          base=$(git merge-base "$target" "$source")
+          incoming=$(git rev-list --count "$target..$source")
+          own=$(git rev-list --count "$source..$target")
+          {
+            echo "## LoopFollow-DE – Update-Prüfung"
+            echo "Neue offizielle Dev-Commits: **$incoming**"
+            echo "Nur im eigenen Branch vorhandene Commits: **$own**"
+            echo
+            echo "### Neue Commits"
+            echo '~~~text'
+            git log --no-merges --format='%h %s' "$target..$source"
+            echo '~~~'
+            echo "### Geänderte Dateien (offizielles Dev)"
+            echo '~~~text'
+            git diff --name-status "$base" "$source"
+            echo '~~~'
+            echo "### Überschneidungen mit eigenen Änderungen"
+            echo '~~~text'
+            comm -12 <(git diff --name-only "$base" "$target" | LC_ALL=C sort -u) <(git diff --name-only "$base" "$source" | LC_ALL=C sort -u)
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$incoming" -eq 0 ]; then
+            echo "Bereits aktuell." >> "$GITHUB_STEP_SUMMARY"
+          elif git merge-tree --write-tree "$target" "$source" > merge-report.txt 2>&1; then
+            echo "Git-Zusammenführung ohne erkennbare Konflikte möglich. Funktionstests sind dennoch erforderlich." >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "**Zusammenführung nicht konfliktfrei.**"
+              echo '~~~text'
+              cat merge-report.txt
+              echo '~~~'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
