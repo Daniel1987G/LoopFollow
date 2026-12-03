@@ -13,7 +13,7 @@ jobs:
         run: |
           if [ "$GITHUB_REPOSITORY" != "Daniel1987G/LoopFollow" ] || [ "$GITHUB_REF" != "refs/heads/loopfollow-de" ]; then
             echo "::error::Bitte beim Start der Action den Branch loopfollow-de auswählen."
-            echo "**Falscher Branch.** Bitte starte diese Action erneut mit `loopfollow-de`." >> "$GITHUB_STEP_SUMMARY"
+            echo "**Falscher Branch.** Bitte starte diese Action erneut mit loopfollow-de." >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
       - name: Fetch official dev and custom branch
