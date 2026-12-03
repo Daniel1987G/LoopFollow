@@ -183,7 +183,7 @@ struct InfoTableView: View {
 
 
 /// Presentation for this user's configured G7 (10 days + 12 hours grace)
-/// and Medtrum patch (84-hour planned display lifetime). Estimates from recorded insertion ages,
+/// and Medtrum patch (108-hour planned display lifetime). Estimates from recorded insertion ages,
 /// not device-reported expiry or alarm thresholds.
 enum GermanInfoDisplay {
     struct Lifetime: Equatable {
@@ -220,7 +220,7 @@ enum GermanInfoDisplay {
             let color: Color = regular < 24 ? .red : regular <= 48 ? .yellow : .green
             return Lifetime(text: duration(regular), color: color)
         case .cage:
-            let remaining = 84 - ageHours
+            let remaining = 108 - ageHours
             guard remaining > 0 else { return Lifetime(text: "Abgelaufen", color: .red) }
             let color: Color = remaining <= 24 ? .red : remaining <= 36 ? .yellow : .green
             return Lifetime(text: duration(remaining), color: color)
