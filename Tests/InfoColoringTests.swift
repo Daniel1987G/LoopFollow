@@ -9,8 +9,8 @@ struct InfoColoringTests {
     @Test("German display labels leave other info types unchanged")
     func germanLabels() {
         #expect(GermanInfoDisplay.label(for: .battery) == "iPhone-Akku")
-        #expect(GermanInfoDisplay.label(for: .sage) == "Sensor-Restlaufzeit")
-        #expect(GermanInfoDisplay.label(for: .cage) == "Patch-Restlaufzeit")
+        #expect(GermanInfoDisplay.label(for: .sage) == "Sensor")
+        #expect(GermanInfoDisplay.label(for: .cage) == "Patch")
         #expect(GermanInfoDisplay.label(for: .pumpBattery) == nil)
     }
 
@@ -38,6 +38,8 @@ struct InfoColoringTests {
         #expect(lifetime(.cage, 2)?.color == .yellow)
         #expect(lifetime(.cage, 2.5)?.text == "1d 0h")
         #expect(lifetime(.cage, 2.5)?.color == .red)
+        #expect(lifetime(.cage, 3 + 17.0 / 1440)?.text == "11h")
+        #expect(lifetime(.cage, 3 + 17.0 / 1440)?.color == .red)
         #expect(lifetime(.cage, 3.49)?.text == "<1h")
         #expect(lifetime(.cage, 3.5)?.text == "Abgelaufen")
         #expect(lifetime(.cage, 4)?.color == .red)
