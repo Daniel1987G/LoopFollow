@@ -1,15 +1,26 @@
 name: "DE 1. Dev-Updates prüfen"
+run-name: "DE 1. Update-Prüfung · ${{ github.ref_name }} · #${{ github.run_number }}"
 on:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   compare:
+    name: Offizielle Updates prüfen
+    outputs:
+      status: ${{ steps.result.outputs.status }}
     runs-on: ubuntu-latest
-    if: github.repository == 'Daniel1987G/LoopFollow' && github.ref == 'refs/heads/main'
     timeout-minutes: 10
     steps:
-      - name: Fetch official dev and custom branch
+      - name: Richtigen Branch prüfen
+        shell: bash
+        run: |
+          if [ "$GITHUB_REPOSITORY" != "Daniel1987G/LoopFollow" ] || [ "$GITHUB_REF" != "refs/heads/loopfollow-de" ]; then
+            echo "::error::Bitte beim Start der Action den Branch loopfollow-de auswählen."
+            echo "**Falscher Branch.** Bitte mit loopfollow-de starten." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+      - name: Offizielles Dev und LoopFollow-DE abrufen
         shell: bash
         run: |
           set -euo pipefail
@@ -20,7 +31,8 @@ jobs:
           git fetch --no-tags origin refs/heads/loopfollow-de:refs/remotes/origin/loopfollow-de
           git fetch --no-tags upstream refs/heads/dev:refs/remotes/upstream/dev
           git merge-base origin/loopfollow-de upstream/dev
-      - name: Report incoming changes
+      - name: Anzahl, Änderungen und Konflikte anzeigen
+        id: result
         shell: bash
         working-directory: comparison
         run: |
@@ -30,16 +42,27 @@ jobs:
           base=$(git merge-base "$target" "$source")
           incoming=$(git rev-list --count "$target..$source")
           own=$(git rev-list --count "$source..$target")
+          if [ "$incoming" -eq 0 ]; then
+            status="✅ AKTUELL – 0 neue Dev-Commits"
+          elif git merge-tree --write-tree "$target" "$source" > merge-report.txt 2>&1; then
+            status="🟡 UPDATE VERFÜGBAR – $incoming neue Dev-Commits"
+          else
+            status="🔴 UPDATE VERFÜGBAR – $incoming Commits, Merge-Konflikt oder Prüffehler"
+          fi
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          echo "::notice title=Update-Prüfung::$status"
           {
-            echo "## LoopFollow-DE – Update-Prüfung"
-            echo "Neue offizielle Dev-Commits: **$incoming**"
-            echo "Nur im eigenen Branch vorhandene Commits: **$own**"
+            echo "## $status"
+            echo "Offizielles dev: $(git rev-parse --short "$source")"
+            echo "LoopFollow-DE: $(git rev-parse --short "$target")"
             echo
-            echo "### Neue Commits"
+            echo "Neue offizielle Dev-Commits: **$incoming**"
+            echo "Eigene Commits: **$own**"
+            echo "### Neue Änderungen"
             echo '~~~text'
-            git log --no-merges --format='%h %s' "$target..$source"
+            git log --format='%h %s' "$target..$source"
             echo '~~~'
-            echo "### Geänderte Dateien (offizielles Dev)"
+            echo "### Geänderte Dateien"
             echo '~~~text'
             git diff --name-status "$base" "$source"
             echo '~~~'
@@ -47,17 +70,29 @@ jobs:
             echo '~~~text'
             comm -12 <(git diff --name-only "$base" "$target" | LC_ALL=C sort -u) <(git diff --name-only "$base" "$source" | LC_ALL=C sort -u)
             echo '~~~'
-          } >> "$GITHUB_STEP_SUMMARY"
-          if [ "$incoming" -eq 0 ]; then
-            echo "Bereits aktuell." >> "$GITHUB_STEP_SUMMARY"
-          elif git merge-tree --write-tree "$target" "$source" > merge-report.txt 2>&1; then
-            echo "Git-Zusammenführung ohne erkennbare Konflikte möglich. Funktionstests sind dennoch erforderlich." >> "$GITHUB_STEP_SUMMARY"
-          else
-            {
-              echo "**Zusammenführung nicht konfliktfrei.**"
-              echo '~~~text'
-              cat merge-report.txt
-              echo '~~~'
-            } >> "$GITHUB_STEP_SUMMARY"
+            echo "Diese Prüfung verändert keinen Branch."
+            if [ "$incoming" -gt 0 ]; then
+              echo "Nächster Schritt: DE 2. Dev-Updates übernehmen. Git-Konfliktfreiheit ersetzt keine Funktionstests."
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          if [[ "$status" == 🔴* ]]; then
+            cat merge-report.txt
             exit 1
           fi
+  ergebnis:
+    needs: compare
+    if: always()
+    runs-on: ubuntu-latest
+    name: ${{ needs.compare.outputs.status || '❌ Fehlgeschlagen – Details im ersten Job' }}
+    steps:
+      - name: Ergebnis anzeigen
+        env:
+          STATUS: ${{ needs.compare.outputs.status }}
+          PREVIOUS_RESULT: ${{ needs.compare.result }}
+        run: |
+          if [ -z "$STATUS" ]; then
+            STATUS="❌ Kein bestätigtes Ergebnis – vorherigen Job prüfen"
+          fi
+          echo "$STATUS"
+          echo "## $STATUS" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$PREVIOUS_RESULT" != success ]; then exit 1; fi
