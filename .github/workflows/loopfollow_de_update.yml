@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   prepare:
-    name: Übernahme prüfen und vorbereiten
+    name: Updates prüfen und automatisch übernehmen
     outputs:
       status: ${{ steps.result.outputs.status }}
     runs-on: ubuntu-latest
@@ -60,47 +60,83 @@ jobs:
             publish "❌ NICHT ÜBERNOMMEN – GH_PAT fehlt"
             exit 1
           fi
-          existing=$(gh pr list --repo Daniel1987G/LoopFollow --base loopfollow-de --state open --json headRefName,number,url --jq '[.[] | select(.headRefName | startswith("de-update/"))][0] // empty')
-          if [ -n "$existing" ]; then
-            number=$(jq -r '.number' <<< "$existing")
-            url=$(jq -r '.url' <<< "$existing")
-            git fetch --no-tags origin "refs/pull/$number/head:refs/remotes/origin/pending-update"
-            if git merge-base --is-ancestor "$source" origin/pending-update; then
-              publish "🟡 FREIGABE FEHLT – PR #$number offen, $incoming Dev-Commits noch nicht übernommen"
-              echo "Pull Request prüfen und per Merge commit bestätigen: $url" | tee -a "$GITHUB_STEP_SUMMARY"
-              if ! git merge-base --is-ancestor "$target" origin/pending-update; then
-                echo "Hinweis: loopfollow-de wurde seit der PR-Erstellung verändert. Aktuellen Diff und Konflikte vor dem Merge prüfen." | tee -a "$GITHUB_STEP_SUMMARY"
-              fi
-            else
-              publish "🟡 OFFENER PR #$number IST VERALTET – neueste Dev-Commits fehlen"
-              echo "Vorhandenen PR prüfen oder schließen und diese Action erneut starten: $url" | tee -a "$GITHUB_STEP_SUMMARY"
-            fi
-            exit 0
+          base=$(git merge-base "$target" "$source")
+          target_sha=$(git rev-parse "$target")
+          source_sha=$(git rev-parse "$source")
+          overlap=$(comm -12 <(git diff --name-only "$base" "$target" | LC_ALL=C sort -u) <(git diff --name-only "$base" "$source" | LC_ALL=C sort -u))
+          if [ -n "$overlap" ]; then
+            publish "🟡 NICHT ÜBERNOMMEN – eigene und offizielle Änderungen überschneiden sich"
+            printf '%s\n' "$overlap" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "Betroffene Dateien müssen vor der Übernahme geprüft werden." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git config core.hooksPath /dev/null
-          git checkout --detach "$target"
-          if ! git merge --no-ff --no-commit "$source"; then
-            publish "🔴 NICHT ÜBERNOMMEN – Merge-Konflikt"
-            git diff --name-only --diff-filter=U | tee -a "$GITHUB_STEP_SUMMARY"
-            git merge --abort || true
+          if ! expected_tree=$(git merge-tree --write-tree "$target" "$source" 2>merge-errors.txt); then
+            publish "🔴 NICHT ÜBERNOMMEN – Merge-Konflikt oder Prüffehler"
+            printf '%s\n' "$expected_tree" | tee -a "$GITHUB_STEP_SUMMARY"
+            cat merge-errors.txt
             exit 1
           fi
-          git diff --cached --stat | tee -a "$GITHUB_STEP_SUMMARY"
-          git commit -m "Merge official LoopFollow dev into LoopFollow-DE"
+          existing=$(gh pr list --repo Daniel1987G/LoopFollow --base loopfollow-de --state open --json headRefName,headRepositoryOwner,isCrossRepository,number,url --jq '[.[] | select((.headRefName | startswith("de-update/")) and (.isCrossRepository == false) and (.headRepositoryOwner.login == "Daniel1987G"))][0] // empty')
+          if [ -n "$existing" ]; then
+            number=$(jq -r '.number' <<< "$existing")
+            url=$(jq -r '.url' <<< "$existing")
+            git fetch --no-tags origin "refs/pull/$number/head:refs/remotes/origin/pending-update"
+            pr_head=$(git rev-parse origin/pending-update)
+            if ! git merge-base --is-ancestor "$source_sha" "$pr_head"; then
+              publish "🟡 NICHT ÜBERNOMMEN – offener PR #$number ist veraltet"
+              echo "PR prüfen oder schließen und Action erneut starten: $url" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+            if ! pr_tree=$(git merge-tree --write-tree "$target_sha" "$pr_head") || [ "$pr_tree" != "$expected_tree" ]; then
+              publish "🔴 NICHT ÜBERNOMMEN – PR #$number entspricht nicht dem geprüften Dev-Merge"
+              echo "$url" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+          else
+            git checkout --detach "$target_sha"
+            git merge --no-ff --no-commit "$source_sha"
+            if [ "$(git write-tree)" != "$expected_tree" ]; then
+              publish "🔴 NICHT ÜBERNOMMEN – Merge-Ergebnis stimmt nicht überein"
+              exit 1
+            fi
+            git diff --cached --stat | tee -a "$GITHUB_STEP_SUMMARY"
+            git commit -m "Merge official LoopFollow dev into LoopFollow-DE"
+            pr_head=$(git rev-parse HEAD)
+            branch="de-update/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+            gh auth setup-git --hostname github.com
+            git push origin "HEAD:refs/heads/$branch"
+            url=$(gh pr create --repo Daniel1987G/LoopFollow --base loopfollow-de --head "$branch" --title "LoopFollow-DE: offizielles dev aktualisieren" --body "Konfliktfreie Zusammenführung des offiziellen dev. Eigene Änderungen wurden auf Dateiüberschneidungen geprüft. Kein automatischer TestFlight-Build.")
+            number=$(gh pr view "$url" --repo Daniel1987G/LoopFollow --json number --jq .number)
+          fi
           git fetch --no-tags origin refs/heads/loopfollow-de:refs/remotes/origin/loopfollow-de
-          if [ "$(git rev-parse HEAD^1)" != "$(git rev-parse origin/loopfollow-de)" ]; then
+          if [ "$(git rev-parse origin/loopfollow-de)" != "$target_sha" ]; then
             publish "❌ NICHT ÜBERNOMMEN – Zielbranch hat sich verändert"
             exit 1
           fi
-          branch="de-update/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          gh auth setup-git --hostname github.com
-          git push origin "HEAD:refs/heads/$branch"
-          url=$(gh pr create --repo Daniel1987G/LoopFollow --base loopfollow-de --head "$branch" --title "LoopFollow-DE: offizielles dev aktualisieren" --body "Vorbereitete Zusammenführung des offiziellen dev. Bitte Diff und Tests prüfen und erst dann per Merge commit übernehmen. Kein automatischer Build oder Merge.")
-          publish "🟡 FREIGABE FEHLT – $incoming Dev-Commits vorbereitet, noch nicht übernommen"
-          echo "Pull Request prüfen und per Merge commit bestätigen: $url" | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "Danach DE 1 erneut starten: Erst bei 0 fehlenden Commits ist die Übernahme bestätigt." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Pull Request: $url" | tee -a "$GITHUB_STEP_SUMMARY"
+          if ! gh pr merge "$number" --repo Daniel1987G/LoopFollow --merge --match-head-commit "$pr_head"; then
+            publish "🟡 NICHT ÜBERNOMMEN – GitHub-Freigabe oder erforderliche Checks fehlen"
+            echo "GitHub-Regeln werden nicht umgangen: $url" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          git fetch --no-tags origin refs/heads/loopfollow-de:refs/remotes/origin/loopfollow-de
+          remaining=$(git rev-list --count "origin/loopfollow-de..$source_sha")
+          if [ "$remaining" -ne 0 ]; then
+            publish "🟡 NOCH NICHT ÜBERNOMMEN – $remaining Dev-Commits fehlen"
+            echo "GitHub hat den Merge noch nicht abgeschlossen: $url" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$target_sha" origin/loopfollow-de; then
+            publish "🔴 PRÜFUNG FEHLGESCHLAGEN – bisheriger Branchstand fehlt"
+            exit 1
+          fi
+          publish "✅ ÜBERNOMMEN – $incoming Dev-Commits, 0 fehlen"
+          echo "Offizieller Dev-Stand: $source_sha" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "LoopFollow-DE: $(git rev-parse origin/loopfollow-de)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Kein TestFlight-Build durch diese Action gestartet. Änderungen vor dem Build testen." | tee -a "$GITHUB_STEP_SUMMARY"
   ergebnis:
     needs: prepare
     if: always()
