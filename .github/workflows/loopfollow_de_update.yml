@@ -1,4 +1,5 @@
 name: "DE 2. Dev-Updates übernehmen"
+run-name: "DE 2. Update-Übernahme · ${{ github.ref_name }} · #${{ github.run_number }}"
 on:
   workflow_dispatch:
 permissions:
@@ -7,7 +8,10 @@ concurrency:
   group: loopfollow-de-updates
   cancel-in-progress: false
 jobs:
-  prepare-update:
+  prepare:
+    name: Übernahme prüfen und vorbereiten
+    outputs:
+      status: ${{ steps.result.outputs.status }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -16,10 +20,10 @@ jobs:
         run: |
           if [ "$GITHUB_REPOSITORY" != "Daniel1987G/LoopFollow" ] || [ "$GITHUB_REF" != "refs/heads/loopfollow-de" ]; then
             echo "::error::Bitte beim Start der Action den Branch loopfollow-de auswählen."
-            echo "**Falscher Branch.** Bitte starte diese Action erneut mit loopfollow-de." >> "$GITHUB_STEP_SUMMARY"
+            echo "**Falscher Branch.** Bitte mit loopfollow-de starten." >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
-      - name: Fetch official dev and custom branch
+      - name: Offizielles Dev und LoopFollow-DE abrufen
         shell: bash
         run: |
           set -euo pipefail
@@ -30,16 +34,47 @@ jobs:
           git fetch --no-tags origin refs/heads/loopfollow-de:refs/remotes/origin/loopfollow-de
           git fetch --no-tags upstream refs/heads/dev:refs/remotes/upstream/dev
           git merge-base origin/loopfollow-de upstream/dev
-      - name: Prepare reviewed merge
+      - name: Tatsächlichen Update-Status feststellen
+        id: result
         shell: bash
         working-directory: comparison
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
         run: |
           set -euo pipefail
           target=origin/loopfollow-de
           source=upstream/dev
           incoming=$(git rev-list --count "$target..$source")
+          publish() {
+            echo "status=$1" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Update-Status::$1"
+            echo "## $1" | tee -a "$GITHUB_STEP_SUMMARY"
+          }
           if [ "$incoming" -eq 0 ]; then
-            echo "LoopFollow-DE ist bereits aktuell." >> "$GITHUB_STEP_SUMMARY"
+            publish "✅ ÜBERNOMMEN / AKTUELL – 0 fehlende Dev-Commits"
+            echo "Der geprüfte offizielle Dev-Stand ist bereits in loopfollow-de enthalten." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "Noch fehlende Dev-Commits: **$incoming**" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -z "$GH_TOKEN" ]; then
+            publish "❌ NICHT ÜBERNOMMEN – GH_PAT fehlt"
+            exit 1
+          fi
+          existing=$(gh pr list --repo Daniel1987G/LoopFollow --base loopfollow-de --state open --json headRefName,number,url --jq '[.[] | select(.headRefName | startswith("de-update/"))][0] // empty')
+          if [ -n "$existing" ]; then
+            number=$(jq -r '.number' <<< "$existing")
+            url=$(jq -r '.url' <<< "$existing")
+            git fetch --no-tags origin "refs/pull/$number/head:refs/remotes/origin/pending-update"
+            if git merge-base --is-ancestor "$source" origin/pending-update; then
+              publish "🟡 FREIGABE FEHLT – PR #$number offen, $incoming Dev-Commits noch nicht übernommen"
+              echo "Pull Request prüfen und per Merge commit bestätigen: $url" | tee -a "$GITHUB_STEP_SUMMARY"
+              if ! git merge-base --is-ancestor "$target" origin/pending-update; then
+                echo "Hinweis: loopfollow-de wurde seit der PR-Erstellung verändert. Aktuellen Diff und Konflikte vor dem Merge prüfen." | tee -a "$GITHUB_STEP_SUMMARY"
+              fi
+            else
+              publish "🟡 OFFENER PR #$number IST VERALTET – neueste Dev-Commits fehlen"
+              echo "Vorhandenen PR prüfen oder schließen und diese Action erneut starten: $url" | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
             exit 0
           fi
           git config user.name "github-actions[bot]"
@@ -47,51 +82,39 @@ jobs:
           git config core.hooksPath /dev/null
           git checkout --detach "$target"
           if ! git merge --no-ff --no-commit "$source"; then
-            {
-              echo "## Merge-Konflikt – loopfollow-de wurde nicht verändert"
-              echo '~~~text'
-              git diff --name-only --diff-filter=U
-              echo '~~~'
-            } >> "$GITHUB_STEP_SUMMARY"
+            publish "🔴 NICHT ÜBERNOMMEN – Merge-Konflikt"
+            git diff --name-only --diff-filter=U | tee -a "$GITHUB_STEP_SUMMARY"
             git merge --abort || true
             exit 1
           fi
-          {
-            echo "## Vorbereitete Dev-Änderungen"
-            echo '~~~text'
-            git diff --cached --stat
-            echo '~~~'
-          } >> "$GITHUB_STEP_SUMMARY"
+          git diff --cached --stat | tee -a "$GITHUB_STEP_SUMMARY"
           git commit -m "Merge official LoopFollow dev into LoopFollow-DE"
-          touch ../update-ready
-      - name: Create update pull request (no automatic merge)
-        shell: bash
-        working-directory: comparison
-        env:
-          GH_TOKEN: ${{ secrets.GH_PAT }}
-        run: |
-          set -euo pipefail
-          [ -f ../update-ready ] || exit 0
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::error::Existing GH_PAT secret is missing."
-            exit 1
-          fi
-          existing=$(gh pr list --repo Daniel1987G/LoopFollow --base loopfollow-de --state open --json headRefName,url --jq '.[] | select(.headRefName | startswith("de-update/")) | .url')
-          if [ -n "$existing" ]; then
-            echo "Bereits ein Update-Pull-Request offen: $existing" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
           git fetch --no-tags origin refs/heads/loopfollow-de:refs/remotes/origin/loopfollow-de
           if [ "$(git rev-parse HEAD^1)" != "$(git rev-parse origin/loopfollow-de)" ]; then
-            echo "::error::loopfollow-de changed during preparation. Run the workflow again."
+            publish "❌ NICHT ÜBERNOMMEN – Zielbranch hat sich verändert"
             exit 1
           fi
           branch="de-update/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           gh auth setup-git --hostname github.com
           git push origin "HEAD:refs/heads/$branch"
-          url=$(gh pr create --repo Daniel1987G/LoopFollow --base loopfollow-de --head "$branch" --title "LoopFollow-DE: offizielles dev aktualisieren" --body "Vorbereitete Zusammenführung des offiziellen dev. Eigene Anpassungen bleiben in der Git-Historie erhalten. Bitte Diff und Tests prüfen und erst dann per Merge commit übernehmen. Kein automatischer Build oder Merge.")
-          {
-            echo "## Update zur Prüfung bereit"
-            echo "$url"
-            echo "Der Branch loopfollow-de bleibt bis zur manuellen Freigabe unverändert."
-          } >> "$GITHUB_STEP_SUMMARY"
+          url=$(gh pr create --repo Daniel1987G/LoopFollow --base loopfollow-de --head "$branch" --title "LoopFollow-DE: offizielles dev aktualisieren" --body "Vorbereitete Zusammenführung des offiziellen dev. Bitte Diff und Tests prüfen und erst dann per Merge commit übernehmen. Kein automatischer Build oder Merge.")
+          publish "🟡 FREIGABE FEHLT – $incoming Dev-Commits vorbereitet, noch nicht übernommen"
+          echo "Pull Request prüfen und per Merge commit bestätigen: $url" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Danach DE 1 erneut starten: Erst bei 0 fehlenden Commits ist die Übernahme bestätigt." | tee -a "$GITHUB_STEP_SUMMARY"
+  ergebnis:
+    needs: prepare
+    if: always()
+    runs-on: ubuntu-latest
+    name: ${{ needs.prepare.outputs.status || '❌ Fehlgeschlagen – Details im ersten Job' }}
+    steps:
+      - name: Ergebnis anzeigen
+        env:
+          STATUS: ${{ needs.prepare.outputs.status }}
+          PREVIOUS_RESULT: ${{ needs.prepare.result }}
+        run: |
+          if [ -z "$STATUS" ]; then
+            STATUS="❌ Kein bestätigtes Ergebnis – vorherigen Job prüfen"
+          fi
+          echo "$STATUS"
+          echo "## $STATUS" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$PREVIOUS_RESULT" != success ]; then exit 1; fi
