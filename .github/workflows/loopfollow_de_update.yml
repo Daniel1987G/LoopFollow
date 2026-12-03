@@ -1,0 +1,90 @@
+name: "DE 2. Dev-Updates übernehmen"
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: loopfollow-de-updates
+  cancel-in-progress: false
+jobs:
+  prepare-update:
+    runs-on: ubuntu-latest
+    if: github.repository == 'Daniel1987G/LoopFollow' && github.ref == 'refs/heads/main'
+    timeout-minutes: 10
+    steps:
+      - name: Fetch official dev and custom branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init comparison
+          cd comparison
+          git remote add origin https://github.com/Daniel1987G/LoopFollow.git
+          git remote add upstream https://github.com/loopandlearn/LoopFollow.git
+          git fetch --no-tags origin refs/heads/loopfollow-de:refs/remotes/origin/loopfollow-de
+          git fetch --no-tags upstream refs/heads/dev:refs/remotes/upstream/dev
+          git merge-base origin/loopfollow-de upstream/dev
+      - name: Prepare reviewed merge
+        shell: bash
+        working-directory: comparison
+        run: |
+          set -euo pipefail
+          target=origin/loopfollow-de
+          source=upstream/dev
+          incoming=$(git rev-list --count "$target..$source")
+          if [ "$incoming" -eq 0 ]; then
+            echo "LoopFollow-DE ist bereits aktuell." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config core.hooksPath /dev/null
+          git checkout --detach "$target"
+          if ! git merge --no-ff --no-commit "$source"; then
+            {
+              echo "## Merge-Konflikt – loopfollow-de wurde nicht verändert"
+              echo '~~~text'
+              git diff --name-only --diff-filter=U
+              echo '~~~'
+            } >> "$GITHUB_STEP_SUMMARY"
+            git merge --abort || true
+            exit 1
+          fi
+          {
+            echo "## Vorbereitete Dev-Änderungen"
+            echo '~~~text'
+            git diff --cached --stat
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+          git commit -m "Merge official LoopFollow dev into LoopFollow-DE"
+          touch ../update-ready
+      - name: Create update pull request (no automatic merge)
+        shell: bash
+        working-directory: comparison
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          set -euo pipefail
+          [ -f ../update-ready ] || exit 0
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Existing GH_PAT secret is missing."
+            exit 1
+          fi
+          existing=$(gh pr list --repo Daniel1987G/LoopFollow --base loopfollow-de --state open --json headRefName,url --jq '.[] | select(.headRefName | startswith("de-update/")) | .url')
+          if [ -n "$existing" ]; then
+            echo "Bereits ein Update-Pull-Request offen: $existing" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git fetch --no-tags origin refs/heads/loopfollow-de:refs/remotes/origin/loopfollow-de
+          if [ "$(git rev-parse HEAD^1)" != "$(git rev-parse origin/loopfollow-de)" ]; then
+            echo "::error::loopfollow-de changed during preparation. Run the workflow again."
+            exit 1
+          fi
+          branch="de-update/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh auth setup-git --hostname github.com
+          git push origin "HEAD:refs/heads/$branch"
+          url=$(gh pr create --repo Daniel1987G/LoopFollow --base loopfollow-de --head "$branch" --title "LoopFollow-DE: offizielles dev aktualisieren" --body "Vorbereitete Zusammenführung des offiziellen dev. Eigene Anpassungen bleiben in der Git-Historie erhalten. Bitte Diff und Tests prüfen und erst dann per Merge commit übernehmen. Kein automatischer Build oder Merge.")
+          {
+            echo "## Update zur Prüfung bereit"
+            echo "$url"
+            echo "Der Branch loopfollow-de bleibt bis zur manuellen Freigabe unverändert."
+          } >> "$GITHUB_STEP_SUMMARY"
