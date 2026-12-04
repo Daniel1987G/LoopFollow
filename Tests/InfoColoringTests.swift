@@ -30,20 +30,23 @@ struct InfoColoringTests {
         #expect(lifetime(.sage, 11)?.color == .red)
     }
 
-    @Test("Medtrum patch 108-hour display duration, warning boundaries and expiry")
+    @Test("Medtrum extended patch 112-hour display duration and separate 8-hour grace")
     func germanPatchLifetime() {
         let lifetime = GermanInfoDisplay.lifetime
-        #expect(lifetime(.cage, 0)?.text == "4d 12h")
-        #expect(lifetime(.cage, 2.5)?.color == .green)
-        #expect(lifetime(.cage, 3)?.text == "1d 12h")
-        #expect(lifetime(.cage, 3)?.color == .yellow)
-        #expect(lifetime(.cage, 3 + 38.0 / 1440)?.text == "1d 11h")
-        #expect(lifetime(.cage, 3 + 38.0 / 1440)?.color == .yellow)
-        #expect(lifetime(.cage, 3.5)?.text == "1d 0h")
-        #expect(lifetime(.cage, 3.5)?.color == .red)
-        #expect(lifetime(.cage, 4.49)?.text == "<1h")
-        #expect(lifetime(.cage, 4.5)?.text == "Abgelaufen")
-        #expect(lifetime(.cage, 5)?.color == .red)
+        #expect(lifetime(.cage, 0)?.text == "4d 16h")
+        #expect(lifetime(.cage, 3)?.color == .green)
+        #expect(lifetime(.cage, 76.0 / 24)?.text == "1d 12h")
+        #expect(lifetime(.cage, 76.0 / 24)?.color == .yellow)
+        #expect(lifetime(.cage, 88.0 / 24)?.text == "1d 0h")
+        #expect(lifetime(.cage, 88.0 / 24)?.color == .red)
+        #expect(lifetime(.cage, (96.0 - 8.0 / 60) / 24)?.text == "16h")
+        #expect(lifetime(.cage, (96.0 - 8.0 / 60) / 24)?.color == .red)
+        #expect(lifetime(.cage, 111.5 / 24)?.text == "<1h")
+        #expect(lifetime(.cage, 112.0 / 24)?.text == "Toleranz: 8h")
+        #expect(lifetime(.cage, 116.0 / 24)?.text == "Toleranz: 4h")
+        #expect(lifetime(.cage, 116.0 / 24)?.color == .red)
+        #expect(lifetime(.cage, 5)?.text == "Abgelaufen")
+        #expect(lifetime(.cage, 5.1)?.color == .red)
     }
 
     @Test("Missing or invalid ages do not invent remaining time")
