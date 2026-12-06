@@ -3,10 +3,16 @@
 
 import Foundation
 
-// Presentation only: keep the profile and reported basal rate at the same precision.
+// Presentation only: show the received rate without fixed decimal precision.
 enum BasalRateDisplay {
     static func format(_ rate: Double) -> String {
-        Localizer.formatToLocalizedString(rate, maxFractionDigits: 3, minFractionDigits: 3)
+        // Preserve the shortest round-trip representation of the received rate.
+        // Do not round to a fixed number of places or pad with trailing zeros.
+        var text = String(rate)
+        if text.hasSuffix(".0") {
+            text.removeLast(2)
+        }
+        return text.replacingOccurrences(of: ".", with: Locale.current.decimalSeparator ?? ".")
     }
 }
 
