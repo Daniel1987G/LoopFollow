@@ -215,8 +215,8 @@ extension MainViewController {
 
         // Rows derived from data the chart already holds.
         if let rate = Self.basalRate(at: time, in: basalData) {
-            let actual = Localizer.formatToLocalizedString(rate, maxFractionDigits: 2, minFractionDigits: 0)
-            if let scheduled = profileManager.basal(at: date), scheduled != actual {
+            let actual = BasalRateDisplay.format(rate)
+            if let scheduled = profileManager.basalRate(at: date).map(BasalRateDisplay.format), scheduled != actual {
                 set(.basal, "\(scheduled) \(InfoDataSeparator.arrow.rawValue) \(actual)")
             } else {
                 set(.basal, actual)
