@@ -3,6 +3,13 @@
 
 import Foundation
 
+// Presentation only: keep the profile and reported basal rate at the same precision.
+enum BasalRateDisplay {
+    static func format(_ rate: Double) -> String {
+        Localizer.formatToLocalizedString(rate, maxFractionDigits: 3, minFractionDigits: 3)
+    }
+}
+
 extension MainViewController {
     // NS Temp Basal Response Processor
     func processNSBasals(entries: [[String: AnyObject]], suspensions: [DateInterval] = []) {
@@ -93,7 +100,7 @@ extension MainViewController {
             if i == tempArray.count - 1, currentEntry["duration"] == nil {
                 lastDot = dateTimeStamp + (30 * 60)
             }
-            latestBasal = Localizer.formatToLocalizedString(basalRate, maxFractionDigits: 2, minFractionDigits: 0)
+            latestBasal = BasalRateDisplay.format(basalRate)
 
             // Overlap check
             if i < tempArray.count - 1 {
@@ -121,9 +128,7 @@ extension MainViewController {
             let tailStart = Date(timeIntervalSince1970: max(lastEndDot, dateTimeUtils.getTimeIntervalNHoursAgo(N: 24 * Storage.shared.downloadDays.value)))
             let tailEnd = now.addingTimeInterval(60 * 10)
 
-            latestBasal = Localizer.formatToLocalizedString(profileManager.basalRate(at: now) ?? 0.0,
-                                                            maxFractionDigits: 2,
-                                                            minFractionDigits: 0)
+            latestBasal = BasalRateDisplay.format(profileManager.basalRate(at: now) ?? 0.0)
 
             var segments = profileManager.scheduledBasalSegments(from: tailStart, to: tailEnd)
             if segments.isEmpty {
@@ -139,14 +144,14 @@ extension MainViewController {
 
         basalData = PumpSuspension.applying(suspensions, to: basalData)
         if suspensions.contains(where: { $0.contains(Date()) }) {
-            latestBasal = Localizer.formatToLocalizedString(0.0, maxFractionDigits: 2, minFractionDigits: 0)
+            latestBasal = BasalRateDisplay.format(0.0)
         }
 
         if Storage.shared.graphBasal.value {
             updateBasalGraph()
         }
 
-        if let profileBasal = profileManager.currentBasal(),
+        if let profileBasal = profileManager.basalRate(at: Date()).map(BasalRateDisplay.format),
            profileBasal != latestBasal
         {
             latestBasal = "\(profileBasal) → \(latestBasal)"
