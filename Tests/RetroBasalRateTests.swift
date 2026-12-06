@@ -6,6 +6,16 @@ import Foundation
 import Testing
 
 struct RetroBasalRateTests {
+    @Test("Basal display keeps three decimal places for profile and reported rates")
+    func basalDisplayPrecision() {
+        let separator = Locale.current.decimalSeparator ?? "."
+        #expect(BasalRateDisplay.format(1) == "1\(separator)000")
+        #expect(BasalRateDisplay.format(0) == "0\(separator)000")
+        #expect(BasalRateDisplay.format(0.725) == "0\(separator)725")
+        #expect(BasalRateDisplay.format(0.005) == "0\(separator)005")
+        #expect(BasalRateDisplay.format(1.125) != BasalRateDisplay.format(1.120))
+    }
+
     private let t0 = Date(timeIntervalSince1970: 1_790_000_000)
 
     private func at(_ minutes: Double) -> TimeInterval {
