@@ -293,6 +293,18 @@ class MainViewController: UIViewController, UNUserNotificationCenterDelegate {
         }
         .store(in: &cancellables)
 
+        // Readings are colored at the display precision of the unit, so a unit change
+        // can move a reading across a line (181 mg/dL is high, 10.0 mmol/L is in range).
+        // dropFirst: @Published emits its current value on subscribe; only react to changes.
+        Storage.shared.units.$value
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.updateBGTextAppearance()
+                self?.updateBGGraph()
+            }
+            .store(in: &cancellables)
+
         Storage.shared.timeInRangeModeRaw.$value
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
@@ -337,6 +349,19 @@ class MainViewController: UIViewController, UNUserNotificationCenterDelegate {
                 self?.checkAndShowImportButtonIfNeeded()
             }
             .store(in: &cancellables)
+
+        // The treatments marker belongs to the site it was read from, and to a treatment download that is on.
+        Publishers.MergeMany(
+            Storage.shared.url.$value.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            Storage.shared.token.$value.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            Storage.shared.hubURL.$value.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            HubClient.shared.deviceKey.$value.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            Storage.shared.backgroundRefreshType.$value.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            Storage.shared.downloadTreatments.$value.removeDuplicates().dropFirst().filter { !$0 }.map { _ in () }.eraseToAnyPublisher()
+        )
+        .receive(on: DispatchQueue.main)
+        .sink { Observable.shared.treatmentsKnownThroughID.value = nil }
+        .store(in: &cancellables)
 
         // ShareClient captures the credentials at init, so it's rebuilt on any change.
         Publishers.MergeMany(
@@ -935,13 +960,10 @@ class MainViewController: UIViewController, UNUserNotificationCenterDelegate {
         if bgData.count > 0 {
             let latestBG = bgData[bgData.count - 1].sgv
             if Storage.shared.colorBGText.value {
-                let thresholds = UnitSettingsStore.shared.effectiveThresholds()
-                if Double(latestBG) >= thresholds.high {
-                    Observable.shared.bgTextColor.value = .yellow
-                } else if Double(latestBG) <= thresholds.low {
-                    Observable.shared.bgTextColor.value = .red
-                } else {
-                    Observable.shared.bgTextColor.value = .green
+                switch UnitSettingsStore.shared.glucoseBand(for: Double(latestBG)) {
+                case .high: Observable.shared.bgTextColor.value = .yellow
+                case .low: Observable.shared.bgTextColor.value = .red
+                case .inRange: Observable.shared.bgTextColor.value = .green
                 }
             } else {
                 Observable.shared.bgTextColor.value = .primary
