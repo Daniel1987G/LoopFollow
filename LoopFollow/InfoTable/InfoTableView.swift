@@ -215,7 +215,7 @@ enum GermanInfoDisplay {
             if regular <= 0 {
                 let grace = 252 - ageHours
                 guard grace > 0 else { return Lifetime(text: "Abgelaufen", color: .red) }
-                return Lifetime(text: "Toleranz: " + duration(grace), color: .red)
+                return Lifetime(text: duration(grace) + "*", color: .red)
             }
             let color: Color = regular < 24 ? .red : regular <= 48 ? .yellow : .green
             return Lifetime(text: duration(regular), color: color)
@@ -224,7 +224,7 @@ enum GermanInfoDisplay {
             if remaining <= 0 {
                 let grace = 120 - ageHours
                 guard grace > 0 else { return Lifetime(text: "Abgelaufen", color: .red) }
-                return Lifetime(text: "Toleranz: " + duration(grace), color: .red)
+                return Lifetime(text: duration(grace) + "*", color: .red)
             }
             let color: Color = remaining <= 24 ? .red : remaining <= 36 ? .yellow : .green
             return Lifetime(text: duration(remaining), color: color)
@@ -234,11 +234,13 @@ enum GermanInfoDisplay {
     }
 
     private static func duration(_ hours: Double) -> String {
-        // Round down to whole hours; do not imply a full hour remains.
-        let whole = Int(hours.rounded(.down))
-        if whole == 0 { return "<1h" }
-        let days = whole / 24
-        let remainder = whole % 24
-        return days > 0 ? "\(days)d \(remainder)h" : "\(whole)h"
+        // Show days/hours from 24h onward; below 24h show hours/minutes.
+        // Round down, allowing only for negligible floating-point conversion noise.
+        let minutes = Int((hours * 60 + 1e-9).rounded(.down))
+        if minutes == 0 { return "<1m" }
+        if minutes < 60 { return "\(minutes)m" }
+        let whole = minutes / 60
+        if whole < 24 { return "\(whole)h \(minutes % 60)m" }
+        return "\(whole / 24)d \(whole % 24)h"
     }
 }
