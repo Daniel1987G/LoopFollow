@@ -133,6 +133,10 @@ class Storage {
     /// The activity `laRenewBy` belongs to.
     var laBoundActivityId = StorageValue<String>(key: "laBoundActivityId", defaultValue: "")
     var laRenewalFailed = StorageValue<Bool>(key: "laRenewalFailed", defaultValue: false)
+    /// Version, build date and commit of the build that last launched.
+    var laLastLaunchBuild = StorageValue<String>(key: "laLastLaunchBuild", defaultValue: "")
+    /// Activities that were running when a different build launched.
+    var laCarriedOverActivityIds = StorageValue<[String]>(key: "laCarriedOverActivityIds", defaultValue: [])
     var laPushToStartToken = StorageValue<String>(key: "laPushToStartToken", defaultValue: "")
     var laLastPushToStartAt = StorageValue<TimeInterval>(key: "laLastPushToStartAt", defaultValue: 0)
     var laPushToStartBackoff = StorageValue<TimeInterval>(key: "laPushToStartBackoff", defaultValue: 0)
@@ -216,10 +220,15 @@ class Storage {
 
     // See LoopFollow/Helpers/Telemetry.swift.
 
+    // Sharing is on unless the user turned it off; a stored `false` is always an
+    // explicit choice, because the default is never written.
     var telemetryEnabled = StorageValue<Bool>(key: "telemetryEnabled", defaultValue: true)
+    // Written by builds that asked for consent; read only as a storage-readable probe.
     var telemetryConsentDecisionMade = StorageValue<Bool>(key: "telemetryConsentDecisionMade", defaultValue: false)
     var telemetryLastSentAt = StorageValue<Date?>(key: "telemetryLastSentAt", defaultValue: nil)
-    var telemetryLastSentSha = StorageValue<String>(key: "telemetryLastSentSha", defaultValue: "")
+    var telemetryLastSentBuild = StorageValue<String>(key: "telemetryLastSentBuild", defaultValue: "")
+    var telemetryLastAttemptAt = StorageValue<Date?>(key: "telemetryLastAttemptAt", defaultValue: nil)
+    var telemetryLastFailureReason = StorageValue<String?>(key: "telemetryLastFailureReason", defaultValue: nil)
 
     // Sliding 7-day window of cold-launch timestamps.
     var telemetryColdLaunchTimes = StorageValue<[Date]>(key: "telemetryColdLaunchTimes", defaultValue: [])
@@ -265,6 +274,7 @@ class Storage {
     var treatmentsPosition = StorageValue<TabPosition>(key: "treatmentsPosition", defaultValue: .menu)
 
     var loopAPNSQrCodeURL = StorageValue<String>(key: "loopAPNSQrCodeURL", defaultValue: "")
+    var loopLollipopAbsorptionMinutes = StorageValue<Int>(key: "loopLollipopAbsorptionMinutes", defaultValue: 30)
     var loopMaxFutureCarbHours = StorageValue<Int>(key: "loopMaxFutureCarbHours", defaultValue: 1)
 
     var bolusIncrement = SecureStorageValue<HKQuantity>(key: "bolusIncrement", defaultValue: HKQuantity(unit: .internationalUnit(), doubleValue: 0.05))
