@@ -1,6 +1,7 @@
 // LoopFollow
 // InfoColoringTests.swift
 
+import Foundation
 @testable import LoopFollow
 import SwiftUI
 import Testing
@@ -60,6 +61,43 @@ struct InfoColoringTests {
         #expect(lifetime(.cage, (120 - 0.5 / 60) / 24)?.text == "<1m*")
         #expect(lifetime(.cage, (120 - 1.25) / 24)?.text == "1h 15m*")
         #expect(lifetime(.cage, 120.0 / 24)?.text == "Abgelaufen")
+    }
+
+    @Test("Deadlines come from insertion time and switch to grace at the regular expiry")
+    func germanLifetimeDeadlines() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let insert = start.timeIntervalSince1970
+        for (type, regular, total) in [(InfoType.sage, 240.0, 252.0), (.cage, 112.0, 120.0)] {
+            let regularEnd = start.addingTimeInterval(regular * 3600)
+            let finalEnd = start.addingTimeInterval(total * 3600)
+            let before = GermanInfoDisplay.datedLifetime(for: type, insertTime: insert, at: regularEnd.addingTimeInterval(-60))
+            #expect(before?.endDate == regularEnd)
+            #expect(before?.lifetime.text == "1m")
+            let grace = GermanInfoDisplay.datedLifetime(for: type, insertTime: insert, at: regularEnd)
+            #expect(grace?.endDate == finalEnd)
+            #expect(grace?.lifetime.text.hasSuffix("*") == true)
+            #expect(grace?.lifetime.color == .red)
+            let expired = GermanInfoDisplay.datedLifetime(for: type, insertTime: insert, at: finalEnd)
+            #expect(expired?.endDate == finalEnd)
+            #expect(expired?.lifetime.text == "Abgelaufen")
+        }
+        #expect(GermanInfoDisplay.datedLifetime(for: .sage, insertTime: 0, at: start) == nil)
+        #expect(GermanInfoDisplay.datedLifetime(for: .cage, insertTime: .nan, at: start) == nil)
+        #expect(GermanInfoDisplay.datedLifetime(for: .sage, insertTime: insert + 1, at: start) == nil)
+        #expect(GermanInfoDisplay.datedLifetime(for: .iage, insertTime: insert, at: start) == nil)
+    }
+
+    @Test("Deadline uses German date format and the chosen time zone")
+    func germanDeadlineText() throws {
+        let formatter = ISO8601DateFormatter()
+        let end = try #require(formatter.date(from: "2026-12-09T10:23:00Z"))
+        let berlin = try #require(TimeZone(identifier: "Europe/Berlin"))
+        let utc = try #require(TimeZone(secondsFromGMT: 0))
+        #expect(GermanInfoDisplay.endText(for: end, at: end.addingTimeInterval(-60), timeZone: berlin) == "endet 09.12. 11:23")
+        #expect(GermanInfoDisplay.endText(for: end, at: end, timeZone: berlin) == "endete 09.12. 11:23")
+        #expect(GermanInfoDisplay.endText(for: end, at: end, timeZone: utc) == "endete 09.12. 10:23")
+        let summer = try #require(formatter.date(from: "2026-07-09T10:23:00Z"))
+        #expect(GermanInfoDisplay.endText(for: summer, at: summer, timeZone: berlin) == "endete 09.07. 12:23")
     }
 
     @Test("Missing or invalid ages do not invent remaining time")

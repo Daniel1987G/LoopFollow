@@ -24,6 +24,7 @@ struct InfoTableView: View {
         let name: String
         let value: String
         let valueColor: Color?
+        var endText: String? = nil
     }
 
     private static let timeZoneRowID = -1
@@ -57,7 +58,18 @@ struct InfoTableView: View {
         let label = GermanInfoDisplay.label(for: type) ?? name
         if type == .sage || type == .cage {
             let lifetime = GermanInfoDisplay.lifetime(for: type, ageDays: numericValue)
-            return Row(id: id, name: label, value: lifetime?.text ?? "", valueColor: lifetime?.color)
+            // Do not display a stored timestamp if the current data or retro row is missing.
+            guard let lifetime else {
+                return Row(id: id, name: label, value: "", valueColor: nil)
+            }
+            let reference = retro.snapshot?.date ?? Date()
+            let insertTime = type == .sage ? Storage.shared.sageInsertTime.value : Storage.shared.cageInsertTime.value
+            if let dated = GermanInfoDisplay.datedLifetime(for: type, insertTime: insertTime, at: reference) {
+                let zone = timeZoneOverride.flatMap { TimeZone(identifier: $0) } ?? .current
+                return Row(id: id, name: label, value: dated.lifetime.text, valueColor: dated.lifetime.color,
+                           endText: GermanInfoDisplay.endText(for: dated.endDate, at: reference, timeZone: zone))
+            }
+            return Row(id: id, name: label, value: lifetime.text, valueColor: lifetime.color)
         }
         return Row(id: id, name: label, value: value, valueColor: color(for: id, numericValue: numericValue))
     }
@@ -153,22 +165,20 @@ struct InfoTableView: View {
             HStack {
                 Text(row.name)
                 Spacer()
-                Text(displayValue)
-                    .foregroundStyle(row.valueColor ?? .primary)
+                rowValue(row, displayValue: displayValue)
             }
 
             // Fallback when the single line won't fit: label over value
             VStack(alignment: .leading, spacing: 0) {
                 Text(row.name)
-                Text(displayValue)
-                    .foregroundStyle(row.valueColor ?? .primary)
+                rowValue(row, displayValue: displayValue)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
         .font(.system(size: fontSize))
         .lineLimit(1)
         .minimumScaleFactor(0.5)
-        .frame(minHeight: rowHeight)
+        .frame(minHeight: row.endText == nil ? rowHeight : rowHeight + fontSize * 0.8)
         .padding(.horizontal, 8)
         .overlay(alignment: .bottom) {
             if showsSeparator {
@@ -178,6 +188,21 @@ struct InfoTableView: View {
                     .padding(.horizontal, 8)
             }
         }
+    }
+
+    private func rowValue(_ row: Row, displayValue: String) -> some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            Text(displayValue)
+                .foregroundStyle(row.valueColor ?? .primary)
+            if let endText = row.endText {
+                Text(endText)
+                    .font(.system(size: fontSize * 0.72))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+        }
+        .multilineTextAlignment(.trailing)
     }
 }
 
@@ -189,6 +214,43 @@ enum GermanInfoDisplay {
     struct Lifetime: Equatable {
         let text: String
         let color: Color
+    }
+
+    struct DatedLifetime: Equatable {
+        let lifetime: Lifetime
+        let endDate: Date
+    }
+
+    private static func hours(for type: InfoType) -> (regular: Double, total: Double)? {
+        switch type {
+        case .sage: return (240, 252)
+        case .cage: return (112, 120)
+        default: return nil
+        }
+    }
+
+    // Derive both displayed remaining time and its corresponding deadline
+    // from the same insertion timestamp. In grace, use the end of grace.
+    static func datedLifetime(for type: InfoType, insertTime: TimeInterval, at reference: Date) -> DatedLifetime? {
+        guard insertTime.isFinite, insertTime > 0,
+              reference.timeIntervalSince1970.isFinite,
+              insertTime <= reference.timeIntervalSince1970,
+              let limits = hours(for: type)
+        else { return nil }
+
+        let ageSeconds = reference.timeIntervalSince1970 - insertTime
+        guard let lifetime = lifetime(for: type, ageDays: ageSeconds / 86400) else { return nil }
+        let endHours = ageSeconds >= limits.regular * 3600 ? limits.total : limits.regular
+        return DatedLifetime(lifetime: lifetime, endDate: Date(timeIntervalSince1970: insertTime + endHours * 3600))
+    }
+
+    static func endText(for endDate: Date, at reference: Date, timeZone: TimeZone = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "de_DE")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "dd.MM. HH:mm"
+        return (reference >= endDate ? "endete " : "endet ") + formatter.string(from: endDate)
     }
 
     static func label(for type: InfoType) -> String? {
@@ -207,22 +269,22 @@ enum GermanInfoDisplay {
     static func lifetime(for type: InfoType, ageDays: Double?) -> Lifetime? {
         guard let ageDays, ageDays.isFinite, ageDays >= 0 else { return nil }
         let ageHours = ageDays * 24
-        guard ageHours.isFinite else { return nil }
+        guard ageHours.isFinite, let limits = hours(for: type) else { return nil }
 
         switch type {
         case .sage:
-            let regular = 240 - ageHours
+            let regular = limits.regular - ageHours
             if regular <= 0 {
-                let grace = 252 - ageHours
+                let grace = limits.total - ageHours
                 guard grace > 0 else { return Lifetime(text: "Abgelaufen", color: .red) }
                 return Lifetime(text: duration(grace) + "*", color: .red)
             }
             let color: Color = regular < 24 ? .red : regular <= 48 ? .yellow : .green
             return Lifetime(text: duration(regular), color: color)
         case .cage:
-            let remaining = 112 - ageHours
+            let remaining = limits.regular - ageHours
             if remaining <= 0 {
-                let grace = 120 - ageHours
+                let grace = limits.total - ageHours
                 guard grace > 0 else { return Lifetime(text: "Abgelaufen", color: .red) }
                 return Lifetime(text: duration(grace) + "*", color: .red)
             }
