@@ -74,6 +74,9 @@ class MainViewController: UIViewController, UNUserNotificationCenterDelegate {
     var basalScheduleData: [basalGraphStruct] = []
     var bolusData: [bolusGraphStruct] = []
     var smbData: [bolusGraphStruct] = []
+    /// Loop only; see `updateLoopInsulinActivity()`.
+    var loopInsulinActivity: [LoopInsulinActivity.Point] = []
+    var insulinForecast: InsulinForecast?
     var carbData: [carbGraphStruct] = []
 
     // Stats-specific data storage (can hold up to 30 days)
@@ -243,6 +246,14 @@ class MainViewController: UIViewController, UNUserNotificationCenterDelegate {
             self?.chartModel.rebuild()
         }
         DeviceStatusHistory.shared.start()
+
+        Publishers.MergeMany(
+            Storage.shared.loopInsulinModel.$value.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            Storage.shared.device.$value.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher()
+        )
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] in self?.updateLoopInsulinActivity() }
+        .store(in: &cancellables)
 
         scheduleAllTasks()
         setupNightscoutSocket()
@@ -757,6 +768,12 @@ class MainViewController: UIViewController, UNUserNotificationCenterDelegate {
         if Storage.shared.migrationStep.value < 10 {
             Storage.shared.migrateStep10()
             Storage.shared.migrationStep.value = 10
+        }
+
+        // Step 11: Added in dev 8.0.31 (2026-12-06). Can be removed after 2027-12-06.
+        if Storage.shared.migrationStep.value < 11 {
+            Storage.shared.migrateStep11()
+            Storage.shared.migrationStep.value = 11
         }
     }
 

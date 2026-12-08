@@ -6,12 +6,15 @@ import Foundation
 import Testing
 
 struct RetroBasalRateTests {
-    @Test("Basal display keeps three decimal places for profile and reported rates")
+    @Test("Basal display preserves source precision without zero padding")
     func basalDisplayPrecision() {
         let separator = Locale.current.decimalSeparator ?? "."
-        #expect(BasalRateDisplay.format(1) == "1\(separator)000")
-        #expect(BasalRateDisplay.format(0) == "0\(separator)000")
+        #expect(BasalRateDisplay.format(1) == "1")
+        #expect(BasalRateDisplay.format(0) == "0")
         #expect(BasalRateDisplay.format(0.725) == "0\(separator)725")
+        #expect(BasalRateDisplay.format(0.7) == "0\(separator)7")
+        #expect(BasalRateDisplay.format(3.35) == "3\(separator)35")
+        #expect(BasalRateDisplay.format(0.12345) == "0\(separator)12345")
         #expect(BasalRateDisplay.format(0.005) == "0\(separator)005")
         #expect(BasalRateDisplay.format(1.125) != BasalRateDisplay.format(1.120))
     }
