@@ -93,11 +93,11 @@ struct InfoColoringTests {
         let end = try #require(formatter.date(from: "2026-12-09T10:23:00Z"))
         let berlin = try #require(TimeZone(identifier: "Europe/Berlin"))
         let utc = try #require(TimeZone(secondsFromGMT: 0))
-        #expect(GermanInfoDisplay.endText(for: end, at: end.addingTimeInterval(-60), timeZone: berlin) == "endet 09.12. 11:23")
-        #expect(GermanInfoDisplay.endText(for: end, at: end, timeZone: berlin) == "endete 09.12. 11:23")
-        #expect(GermanInfoDisplay.endText(for: end, at: end, timeZone: utc) == "endete 09.12. 10:23")
+        #expect(GermanInfoDisplay.endText(for: end, at: end.addingTimeInterval(-60), timeZone: berlin) == "09.12. 11:23")
+        #expect(GermanInfoDisplay.endText(for: end, at: end, timeZone: berlin) == "09.12. 11:23")
+        #expect(GermanInfoDisplay.endText(for: end, at: end, timeZone: utc) == "09.12. 10:23")
         let summer = try #require(formatter.date(from: "2026-07-09T10:23:00Z"))
-        #expect(GermanInfoDisplay.endText(for: summer, at: summer, timeZone: berlin) == "endete 09.07. 12:23")
+        #expect(GermanInfoDisplay.endText(for: summer, at: summer, timeZone: berlin) == "09.07. 12:23")
     }
 
     @Test("Missing or invalid ages do not invent remaining time")

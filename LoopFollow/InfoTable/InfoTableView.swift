@@ -178,7 +178,7 @@ struct InfoTableView: View {
         .font(.system(size: fontSize))
         .lineLimit(1)
         .minimumScaleFactor(0.5)
-        .frame(minHeight: row.endText == nil ? rowHeight : rowHeight + fontSize * 0.8)
+        .frame(minHeight: row.endText == nil ? rowHeight : rowHeight + fontSize * 1.0)
         .padding(.horizontal, 8)
         .overlay(alignment: .bottom) {
             if showsSeparator {
@@ -196,7 +196,7 @@ struct InfoTableView: View {
                 .foregroundStyle(row.valueColor ?? .primary)
             if let endText = row.endText {
                 Text(endText)
-                    .font(.system(size: fontSize * 0.72))
+                    .font(.system(size: fontSize * 0.85))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -250,7 +250,7 @@ enum GermanInfoDisplay {
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.timeZone = timeZone
         formatter.dateFormat = "dd.MM. HH:mm"
-        return (reference >= endDate ? "endete " : "endet ") + formatter.string(from: endDate)
+        return formatter.string(from: endDate)
     }
 
     static func label(for type: InfoType) -> String? {
