@@ -100,6 +100,26 @@ struct InfoColoringTests {
         #expect(GermanInfoDisplay.endText(for: summer, at: summer, timeZone: berlin) == "09.07. 12:23")
     }
 
+    @Test("Replacement calendar uses the final expiry including grace")
+    func replacementCalendarDates() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        for (kind, hours) in [(ReplacementCalendarPlan.Kind.sensor, 252.0), (.patch, 120.0)] {
+            let insert = start.timeIntervalSince1970
+            let expiry = start.addingTimeInterval(hours * 3600)
+            let advance = expiry.addingTimeInterval(-86400)
+            #expect(ReplacementCalendarPlan.date(kind: kind, slot: .advance, insertTime: insert, now: start) == advance)
+            #expect(ReplacementCalendarPlan.date(kind: kind, slot: .expiry, insertTime: insert, now: start) == expiry)
+            #expect(ReplacementCalendarPlan.date(kind: kind, slot: .advance, insertTime: insert, now: advance) == nil)
+            #expect(ReplacementCalendarPlan.date(kind: kind, slot: .expiry, insertTime: insert, now: expiry) == nil)
+            #expect(ReplacementCalendarPlan.date(kind: kind, slot: .expiry, insertTime: 0, now: start) == nil)
+            #expect(ReplacementCalendarPlan.date(kind: kind, slot: .expiry, insertTime: insert + 1, now: start) == nil)
+        }
+        #expect(ReplacementCalendarPlan.alerts == [-3600, 0])
+        #expect(!ReplacementCalendarPlan.owns(nil))
+        #expect(!ReplacementCalendarPlan.owns(URL(string: "https://example.com")))
+        #expect(ReplacementCalendarPlan.owns(ReplacementCalendarPlan.marker(.sensor, .advance)))
+    }
+
     @Test("Missing or invalid ages do not invent remaining time")
     func germanUnknownLifetime() {
         #expect(GermanInfoDisplay.lifetime(for: .sage, ageDays: nil) == nil)

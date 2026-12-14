@@ -53,9 +53,9 @@
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>This app uses Bluetooth to connect to devices for managing background operations.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Loop Follow would like to access your calendar to update BG readings</string>
+	<string>LoopFollow uses calendar access for glucose readings and optional sensor and patch replacement appointments.</string>
 	<key>NSCalendarsUsageDescription</key>
-	<string>Loop Follow would like to access your calendar to save BG readings</string>
+	<string>LoopFollow uses calendar access for glucose readings and optional sensor and patch replacement appointments.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Used for scanning QR codes for remote authentication</string>
 	<key>NSContactsUsageDescription</key>

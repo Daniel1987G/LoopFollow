@@ -861,6 +861,7 @@ class MainViewController: UIViewController, UNUserNotificationCenterDelegate {
         TaskScheduler.shared.checkTasksNow()
         NightscoutSocketManager.shared.connectIfNeeded()
 
+        ReplacementCalendar.refresh()
         checkAndNotifyVersionStatus()
         checkAppExpirationStatus()
     }
@@ -1042,7 +1043,7 @@ class MainViewController: UIViewController, UNUserNotificationCenterDelegate {
     }
 
     func processCalendarUpdates() {
-        if Storage.shared.calendarIdentifier.value == "" { return }
+        if Storage.shared.calendarIdentifier.value == "" || Storage.shared.calendarIdentifier.value == Storage.shared.replacementCalendarIdentifier.value { return }
 
         if bgData.count < 1 { return }
 
@@ -1127,13 +1128,14 @@ class MainViewController: UIViewController, UNUserNotificationCenterDelegate {
     /// False when that calendar no longer exists.
     @discardableResult
     func removeCalendarEvents() -> Bool {
+        guard Storage.shared.calendarIdentifier.value != Storage.shared.replacementCalendarIdentifier.value else { return false }
         let deleteStartDate = Date().addingTimeInterval(-60 * 60 * 2)
         let deleteEndDate = Date().addingTimeInterval(60 * 60 * 2)
         guard let deleteCalendar = store.calendar(withIdentifier: Storage.shared.calendarIdentifier.value) else { return false }
         let predicate2 = store.predicateForEvents(withStart: deleteStartDate, end: deleteEndDate, calendars: [deleteCalendar])
         let eVDelete = store.events(matching: predicate2) as [EKEvent]?
         if eVDelete != nil {
-            for i in eVDelete! {
+            for i in eVDelete! where !ReplacementCalendarPlan.owns(i.url) {
                 do {
                     try store.remove(i, span: EKSpan.thisEvent, commit: true)
                 } catch {

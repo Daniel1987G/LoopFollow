@@ -178,6 +178,11 @@ class Storage {
     var calendarIdentifier = StorageValue<String>(key: "calendarIdentifier", defaultValue: "")
     var watchLine1 = StorageValue<String>(key: "watchLine1", defaultValue: "%BG% %DIRECTION% %DELTA% %MINAGO%")
     var watchLine2 = StorageValue<String>(key: "watchLine2", defaultValue: "C:%COB% I:%IOB% B:%BASAL%")
+    // Independent calendar for planned replacements, never for BG readings.
+    var replacementCalendarEnabled = StorageValue<Bool>(key: "replacementCalendarEnabled", defaultValue: false)
+    var replacementSensorEnabled = StorageValue<Bool>(key: "replacementSensorEnabled", defaultValue: true)
+    var replacementPatchEnabled = StorageValue<Bool>(key: "replacementPatchEnabled", defaultValue: true)
+    var replacementCalendarIdentifier = StorageValue<String>(key: "replacementCalendarIdentifier", defaultValue: "")
     // Calendar entries [END]
 
     // MARK: - Dexcom Share --------------------------------------------------------

@@ -44,6 +44,7 @@ extension MainViewController {
             return
         }
         Storage.shared.cageInsertTime.value = cageInsertTime
+        ReplacementCalendar.sync(.patch, insertTime: cageInsertTime)
         if let cageTime = formatter.date(from: lastCageString)?.timeIntervalSince1970 {
             let now = dateTimeUtils.getNowTimeIntervalUTC()
             let secondsAgo = now - cageTime

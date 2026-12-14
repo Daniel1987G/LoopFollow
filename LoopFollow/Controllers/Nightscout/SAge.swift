@@ -48,6 +48,7 @@ extension MainViewController {
             return
         }
         Storage.shared.sageInsertTime.value = sageInsertTime
+        ReplacementCalendar.sync(.sensor, insertTime: sageInsertTime)
 
         // -- Auto-snooze CGM start ────────────────────────────────────────────────
         let now = Date()

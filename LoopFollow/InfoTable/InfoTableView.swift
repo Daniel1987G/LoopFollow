@@ -221,7 +221,7 @@ enum GermanInfoDisplay {
         let endDate: Date
     }
 
-    private static func hours(for type: InfoType) -> (regular: Double, total: Double)? {
+    static func hours(for type: InfoType) -> (regular: Double, total: Double)? {
         switch type {
         case .sage: return (240, 252)
         case .cage: return (112, 120)
