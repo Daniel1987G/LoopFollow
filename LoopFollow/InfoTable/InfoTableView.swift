@@ -25,6 +25,7 @@ struct InfoTableView: View {
         let value: String
         let valueColor: Color?
         var endText: String? = nil
+        var finalEndText: String? = nil
     }
 
     private static let timeZoneRowID = -1
@@ -67,7 +68,8 @@ struct InfoTableView: View {
             if let dated = GermanInfoDisplay.datedLifetime(for: type, insertTime: insertTime, at: reference) {
                 let zone = timeZoneOverride.flatMap { TimeZone(identifier: $0) } ?? .current
                 return Row(id: id, name: label, value: dated.lifetime.text, valueColor: dated.lifetime.color,
-                           endText: GermanInfoDisplay.endText(for: dated.endDate, at: reference, timeZone: zone))
+                           endText: GermanInfoDisplay.endText(for: dated.regularEndDate, at: reference, timeZone: zone),
+                           finalEndText: "Inkl. Kulanz: " + GermanInfoDisplay.endText(for: dated.finalEndDate, at: reference, timeZone: zone))
             }
             return Row(id: id, name: label, value: lifetime.text, valueColor: lifetime.color)
         }
@@ -178,7 +180,7 @@ struct InfoTableView: View {
         .font(.system(size: fontSize))
         .lineLimit(1)
         .minimumScaleFactor(0.5)
-        .frame(minHeight: row.endText == nil ? rowHeight : rowHeight + fontSize * 1.0)
+        .frame(minHeight: rowHeight + (row.endText == nil ? 0 : fontSize) + (row.finalEndText == nil ? 0 : fontSize * 0.9))
         .padding(.horizontal, 8)
         .overlay(alignment: .bottom) {
             if showsSeparator {
@@ -201,6 +203,13 @@ struct InfoTableView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
+            if let finalEndText = row.finalEndText {
+                Text(finalEndText)
+                    .font(.system(size: fontSize * 0.75))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
         }
         .multilineTextAlignment(.trailing)
     }
@@ -219,6 +228,8 @@ enum GermanInfoDisplay {
     struct DatedLifetime: Equatable {
         let lifetime: Lifetime
         let endDate: Date
+        let regularEndDate: Date
+        let finalEndDate: Date
     }
 
     static func hours(for type: InfoType) -> (regular: Double, total: Double)? {
@@ -240,8 +251,10 @@ enum GermanInfoDisplay {
 
         let ageSeconds = reference.timeIntervalSince1970 - insertTime
         guard let lifetime = lifetime(for: type, ageDays: ageSeconds / 86400) else { return nil }
-        let endHours = ageSeconds >= limits.regular * 3600 ? limits.total : limits.regular
-        return DatedLifetime(lifetime: lifetime, endDate: Date(timeIntervalSince1970: insertTime + endHours * 3600))
+        let regularEndDate = Date(timeIntervalSince1970: insertTime + limits.regular * 3600)
+        let finalEndDate = Date(timeIntervalSince1970: insertTime + limits.total * 3600)
+        let endDate = ageSeconds >= limits.regular * 3600 ? finalEndDate : regularEndDate
+        return DatedLifetime(lifetime: lifetime, endDate: endDate, regularEndDate: regularEndDate, finalEndDate: finalEndDate)
     }
 
     static func endText(for endDate: Date, at reference: Date, timeZone: TimeZone = .current) -> String {
