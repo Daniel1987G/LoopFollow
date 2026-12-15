@@ -120,6 +120,20 @@ struct InfoColoringTests {
         #expect(ReplacementCalendarPlan.owns(ReplacementCalendarPlan.marker(.sensor, .advance)))
     }
 
+    @Test("Both replacement appointments show the final expiry in local time")
+    func replacementCalendarTitles() throws {
+        let formatter = ISO8601DateFormatter()
+        let expiry = try #require(formatter.date(from: "2026-12-17T04:33:00Z"))
+        let berlin = try #require(TimeZone(identifier: "Europe/Berlin"))
+        let utc = try #require(TimeZone(secondsFromGMT: 0))
+        #expect(ReplacementCalendarPlan.eventTitle(kind: .sensor, slot: .advance, expiry: expiry, timeZone: berlin) == "Sensorwechsel in 24 Stunden · Ende 17.12.2026 05:33")
+        #expect(ReplacementCalendarPlan.eventTitle(kind: .sensor, slot: .expiry, expiry: expiry, timeZone: berlin) == "Sensorwechsel fällig · Ende 17.12.2026 05:33")
+        #expect(ReplacementCalendarPlan.eventTitle(kind: .patch, slot: .advance, expiry: expiry, timeZone: utc) == "Patchwechsel in 24 Stunden · Ende 17.12.2026 04:33")
+        #expect(ReplacementCalendarPlan.eventTitle(kind: .patch, slot: .expiry, expiry: expiry, timeZone: berlin) == "Patchwechsel fällig · Ende 17.12.2026 05:33")
+        let summer = try #require(formatter.date(from: "2026-07-17T04:33:00Z"))
+        #expect(ReplacementCalendarPlan.expiryText(summer, timeZone: berlin) == "17.07.2026 06:33")
+    }
+
     @Test("Missing or invalid ages do not invent remaining time")
     func germanUnknownLifetime() {
         #expect(GermanInfoDisplay.lifetime(for: .sage, ageDays: nil) == nil)

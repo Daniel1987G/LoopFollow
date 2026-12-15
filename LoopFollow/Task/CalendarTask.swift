@@ -46,6 +46,20 @@ enum ReplacementCalendarPlan {
         let date = Date(timeIntervalSince1970: insertTime + limits.total * 3600 + slot.offset)
         return date > now ? date : nil
     }
+    /// Both appointments show the same final expiry in the phone's local time zone.
+    static func expiryText(_ expiry: Date, timeZone: TimeZone = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "de_DE")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "dd.MM.yyyy HH:mm"
+        return formatter.string(from: expiry)
+    }
+
+    static func eventTitle(kind: Kind, slot: Slot, expiry: Date, timeZone: TimeZone = .current) -> String {
+        "\(kind.title)\(slot.suffix) · Ende \(expiryText(expiry, timeZone: timeZone))"
+    }
+
     static func marker(_ kind: Kind, _ slot: Slot) -> URL {
         URL(string: "loopfollow://replacement-calendar/\(kind.rawValue)/\(slot.rawValue)")!
     }
@@ -83,7 +97,7 @@ enum ReplacementCalendar {
               (kind == .sensor ? s.replacementSensorEnabled.value : s.replacementPatchEnabled.value),
               !id.isEmpty, id != s.calendarIdentifier.value,
               let calendar = store.calendar(withIdentifier: id), calendar.allowsContentModifications,
-              ReplacementCalendarPlan.date(kind: kind, slot: .expiry, insertTime: insertTime, now: now) != nil
+              let expiry = ReplacementCalendarPlan.date(kind: kind, slot: .expiry, insertTime: insertTime, now: now)
         else { return }
         let events = upcoming(calendar, now: now)
         for slot in ReplacementCalendarPlan.Slot.allCases {
@@ -93,9 +107,11 @@ enum ReplacementCalendar {
                 remove(owned)
                 continue
             }
-            let title = kind.title + slot.suffix
+            let zone = TimeZone.current
+            let title = ReplacementCalendarPlan.eventTitle(kind: kind, slot: slot, expiry: expiry, timeZone: zone)
             let end = start.addingTimeInterval(900)
-            let notes = "Geschätzter Wechseltermin einschließlich Kulanzzeit. Tatsächlichen Geräteablauf und bestehende Alarme beachten."
+            let expiryText = ReplacementCalendarPlan.expiryText(expiry, timeZone: zone)
+            let notes = "Voraussichtliches endgültiges Ende: \(expiryText) Uhr (\(zone.identifier)).\nEinschließlich Kulanzzeit. Tatsächlichen Geräteablauf und bestehende Alarme beachten."
             let event = owned.first(where: { $0.startDate == start }) ?? owned.first ?? EKEvent(eventStore: store)
             let alarms = event.alarms ?? []
             let matches = event.eventIdentifier != nil && event.title == title && event.notes == notes &&
