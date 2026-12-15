@@ -69,7 +69,7 @@ struct InfoTableView: View {
                 let zone = timeZoneOverride.flatMap { TimeZone(identifier: $0) } ?? .current
                 return Row(id: id, name: label, value: dated.lifetime.text, valueColor: dated.lifetime.color,
                            endText: GermanInfoDisplay.endText(for: dated.regularEndDate, at: reference, timeZone: zone),
-                           finalEndText: "Inkl. Kulanz: " + GermanInfoDisplay.endText(for: dated.finalEndDate, at: reference, timeZone: zone))
+                           finalEndText: GermanInfoDisplay.endText(for: dated.finalEndDate, at: reference, timeZone: zone))
             }
             return Row(id: id, name: label, value: lifetime.text, valueColor: lifetime.color)
         }
@@ -162,25 +162,50 @@ struct InfoTableView: View {
         // so the row reads as "no data" rather than appearing empty.
         let displayValue = row.value.isEmpty ? "—" : row.value
 
-        return ViewThatFits(in: .horizontal) {
-            // Preferred: compact single line (label — value)
-            HStack {
-                Text(row.name)
-                Spacer()
-                rowValue(row, displayValue: displayValue)
-            }
+        return Group {
+            if let endText = row.endText, let finalEndText = row.finalEndText {
+                // Keep both deadlines on one compact line below the name and
+                // remaining lifetime. The star denotes the end including grace.
+                VStack(spacing: 0) {
+                    HStack(spacing: 4) {
+                        Text(row.name)
+                        Spacer(minLength: 4)
+                        Text(displayValue)
+                            .foregroundStyle(row.valueColor ?? .primary)
+                    }
+                    HStack(spacing: 4) {
+                        Text(endText)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityLabel("Reguläres Ende: \(endText)")
+                        Text(finalEndText + "*")
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .accessibilityLabel("Ende inklusive Kulanzzeit: \(finalEndText)")
+                    }
+                    .font(.system(size: fontSize * 0.85))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        Text(row.name)
+                        Spacer()
+                        rowValue(row, displayValue: displayValue)
+                    }
 
-            // Fallback when the single line won't fit: label over value
-            VStack(alignment: .leading, spacing: 0) {
-                Text(row.name)
-                rowValue(row, displayValue: displayValue)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(row.name)
+                        rowValue(row, displayValue: displayValue)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                }
             }
         }
         .font(.system(size: fontSize))
         .lineLimit(1)
         .minimumScaleFactor(0.5)
-        .frame(minHeight: rowHeight + (row.endText == nil ? 0 : fontSize) + (row.finalEndText == nil ? 0 : fontSize * 0.9))
+        .frame(minHeight: row.endText == nil ? rowHeight : rowHeight + fontSize)
         .padding(.horizontal, 8)
         .overlay(alignment: .bottom) {
             if showsSeparator {
@@ -199,13 +224,6 @@ struct InfoTableView: View {
             if let endText = row.endText {
                 Text(endText)
                     .font(.system(size: fontSize * 0.85))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-            }
-            if let finalEndText = row.finalEndText {
-                Text(finalEndText)
-                    .font(.system(size: fontSize * 0.75))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
