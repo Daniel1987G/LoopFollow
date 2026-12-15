@@ -309,6 +309,7 @@ enum SettingsRoute: Hashable, Identifiable {
         ]
     }
 
+    @MainActor
     @ViewBuilder
     var destination: some View {
         switch self {
